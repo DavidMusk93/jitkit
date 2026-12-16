@@ -1,9 +1,15 @@
-/* jitkit: a small, auditable LLVM ORC v2 lane.
+/* jitkit: a small, auditable LLVM ORC v2 lane, written in C.
  *
- * The lane owns the parts that a JIT integration usually gets wrong: one
- * JITDylib per compilation, an explicit symbol surface instead of a blanket
- * process search, a bound on generated code, an identity for the emitted
- * object, and a memory ledger that must return to zero on destroy.
+ * The lane owns the parts that a JIT integration usually gets wrong: one LLJIT
+ * per compilation, an explicit symbol surface instead of a blanket process
+ * search, a bound on generated code, an identity for the emitted object, and a
+ * mapping ledger that must show zero net growth on destroy.
+ *
+ * There is one layer below this API: LLVM's own C API (llvm-c/). Generators
+ * build modules with LLVM-C calls and hand them over with jitkit.h's module
+ * entry point (include/jitkit_ir.h) or as text with jitkit_add_ir. The lane
+ * never asks a generator to write C++ and never adds a wrapper "expression
+ * language" of its own: C is already the free-form layer.
  */
 #ifndef JITKIT_H
 #define JITKIT_H
@@ -32,15 +38,24 @@ typedef struct {
   const char *features;
   /* Reject an object larger than this many bytes. 0 disables the bound. */
   size_t max_object_bytes;
+  /* Optimization pipeline applied before codegen: 0 keeps the module as
+   * written, 1-3 run LLVM's per-module default pipeline at O1/O2/O3. The level
+   * is part of the measured configuration, like -DNDEBUG, and belongs in the
+   * same receipt as the object hash. */
+  int opt_level;
 } jitkit_config;
 
 typedef struct {
-  uint64_t compile_cpu_ns;  /* CPU time spent parsing, verifying, emitting */
+  uint64_t compile_cpu_ns;  /* CPU time spent verifying, optimizing, emitting */
   uint64_t objects;         /* objects added to the lane */
   uint64_t generated_bytes; /* total emitted object bytes */
   uint64_t generated_hash;  /* FNV-1a 64 of the most recent object */
-  uint64_t mapping_live;    /* code mappings currently alive */
-  uint64_t mapping_bytes;   /* bytes currently mapped for generated code */
+  /* Anonymous executable pages the process holds above this lane's baseline,
+   * read from /proc/self/maps. The counter is process-wide: two lanes mapping
+   * code at the same time cannot be told apart, which is why the lane is meant
+   * to be created, used and destroyed by one owner at a time. */
+  uint64_t mapping_live;    /* 4 KiB pages above the baseline */
+  uint64_t mapping_bytes;   /* bytes above the baseline */
 } jitkit_ledger;
 
 typedef struct jitkit_engine jitkit_engine;
@@ -49,8 +64,9 @@ typedef struct jitkit_engine jitkit_engine;
 jitkit_status jitkit_create(const jitkit_config *config, jitkit_engine **out,
                             char *err, size_t errlen);
 
-/* Parse LLVM IR text, verify it, emit an object, apply the size bound, and add
- * the object to this lane's own JITDylib. */
+/* Parse LLVM IR text, verify it, attach the engine's target description, run
+ * the declared optimization pipeline, emit an object, apply the size bound and
+ * add the object to this lane. */
 jitkit_status jitkit_add_ir(jitkit_engine *engine, const char *ir,
                             size_t length, char *err, size_t errlen);
 
@@ -68,7 +84,8 @@ jitkit_status jitkit_ledger_read(const jitkit_engine *engine,
                                  jitkit_ledger *out);
 
 /* Tear the lane down. `final_ledger` (optional) reports the counters after all
- * mappings were released; a non-zero mapping_live there is a leak. */
+ * mappings were released; a non-zero mapping_live there is a leak, and destroy
+ * then fails instead of returning quietly. */
 jitkit_status jitkit_destroy(jitkit_engine *engine, jitkit_ledger *final_ledger,
                              char *err, size_t errlen);
 

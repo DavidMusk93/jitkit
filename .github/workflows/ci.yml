@@ -18,8 +18,14 @@ jobs:
       - name: Public-tree privacy gate
         run: python3 scripts/check-public-tree.py
 
-      - name: Lanes and floors (lifecycle, complex, keymatch, schema decode)
+      - name: Lanes and gates (lifecycle, complex, optimization, IR, keymatch, schema)
         run: make LLVM_ROOT=/usr/lib/llvm-14 test
+
+      - name: Calibrated schema-decode magnitude
+        run: make LLVM_ROOT=/usr/lib/llvm-14 test-floor
+
+      - name: ASan and UBSan over the lane
+        run: make LLVM_ROOT=/usr/lib/llvm-14 test-asan
 
       - name: Demo
         run: make LLVM_ROOT=/usr/lib/llvm-14 demo

@@ -698,6 +698,15 @@ static int run(const char *docs_path, const char *schema_path,
   jitkit_config config;
   memset(&config, 0, sizeof config);
   config.max_object_bytes = 8u << 20;
+  /* JITKIT_OPT_LEVEL lets a run report which pipeline produced the object; the
+   * default keeps the historically measured configuration (no passes). */
+  config.opt_level = getenv("JITKIT_OPT_LEVEL") != NULL
+                         ? atoi(getenv("JITKIT_OPT_LEVEL"))
+                         : 0;
+  /* The lane defaults to a generic CPU. A caller that wants host features says
+   * so explicitly, because the compiled arm must be comparable with the static
+   * arm it is measured against. */
+  config.cpu = getenv("JITKIT_CPU");
   jitkit_engine *engine = NULL;
   if (jitkit_create(&config, &engine, err, sizeof err) != JITKIT_OK) {
     fprintf(stderr, "jitkit_create: %s\n", err);

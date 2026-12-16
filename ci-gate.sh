@@ -104,7 +104,8 @@ echo "jitkit: using LLVM at $llvm_root"
 # One build graph: the Makefile in the project root. The receipt directory is the
 # only per-run state, so a gate run never writes into the checkout.
 "$make_bin" -C "$source_dir" LLVM_ROOT="$llvm_root" -B \
-    build/jitkit_gates build/jitkit_complex_gates || exit 1
+    build/jitkit_gates build/jitkit_complex_gates build/jitkit_opt_gates \
+    build/jitkit_ir_gates || exit 1
 
 lib_dir="$llvm_root/lib"
 if [ -d "$llvm_root/lib64" ]; then
@@ -113,10 +114,29 @@ fi
 gates_output=$(LD_LIBRARY_PATH="$lib_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     "$source_dir/build/jitkit_gates" 2>&1)
 gates_status=$?
+for extra_gate in jitkit_complex_gates jitkit_opt_gates jitkit_ir_gates; do
+    extra_output=$(LD_LIBRARY_PATH="$lib_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+        "$source_dir/build/$extra_gate" 2>&1)
+    extra_status=$?
+    printf '%s\n' "$extra_output"
+    if [ $extra_status -ne 0 ]; then
+        gates_status=$extra_status
+        gates_output="$extra_output"
+        break
+    fi
+done
 printf '%s\n' "$gates_output"
 if [ $gates_status -ne 0 ]; then
     emit_receipt "failed" "gates failed" ""
     exit $gates_status
 fi
 llvm_version=$(printf '%s\n' "$gates_output" | sed -n 's/^jitkit llvm //p' | head -1)
+if [ -z "$llvm_version" ]; then
+    llvm_version=$(printf '%s\n' "$gates_output" | \
+        sed -n 's/^jitkit optimization gates (llvm \(.*\))$/\1/p' | head -1)
+fi
+if [ -z "$llvm_version" ]; then
+    llvm_version=$(printf '%s\n' "$gates_output" | \
+        sed -n 's/^jitkit IR-level gates (llvm \(.*\))$/\1/p' | head -1)
+fi
 emit_receipt "gated" "gates passed" "$llvm_root" "$llvm_version"

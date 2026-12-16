@@ -16,6 +16,7 @@
  */
 
 #include "jitkit.h"
+#include "jitkit_plan.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -183,88 +184,25 @@ static int table_match(const char *key, size_t length) {
   return -1;
 }
 
-/* Emitted IR: immediate length dispatch, then an 8-byte immediate compare, then
- * a byte-exact tail. No table, no loop, no dispatch. */
+/* The plan emitter lives in the lane's own pure-C core (src/jitkit_plan.c), so
+ * the generator half of this example is gated by the development toolchain
+ * without linking LLVM. This example only supplies the key set. */
 static char *build_ir(const KeySet *set, size_t *out_length) {
-  size_t capacity = 1u << 20;
-  /* Every append below is bounded; the guard keeps a long key set from
-   * overflowing the buffer and keeps snprintf's size argument positive. */
+  size_t capacity = 4u << 20;
   char *ir = malloc(capacity);
-  size_t used = 0;
-  used +=
-      (size_t)snprintf(ir + used, capacity - used,
-                       "declare i64 @jitkit_km_load64(i8*)\n"
-                       "define i32 @km_match(i8* %%key, i64 %%len) {\n"
-                       "entry:\n"
-                       "  %%head = call i64 @jitkit_km_load64(i8* %%key)\n");
-  /* Group keys by length to keep the emitted code small and predictable. */
-  for (size_t length = 1; length <= MAX_KEY_BYTES; ++length) {
-    int first = 1;
-    for (size_t index = 0; index < set->count; ++index)
-      if (set->lengths[index] == length)
-        first = 0;
-    if (first)
-      continue;
-    used +=
-        (size_t)snprintf(ir + used, capacity - used,
-                         "  %%len%zu = icmp eq i64 %%len, %zu\n"
-                         "  br i1 %%len%zu, label %%at%zu, label %%nlen%zu\n"
-                         "at%zu:\n",
-                         length, length, length, length, length, length);
-    for (size_t index = 0; index < set->count; ++index) {
-      if (set->lengths[index] != length)
-        continue;
-      const char *key = set->bytes[index];
-      if (length >= 8) {
-        uint64_t head = 0;
-        memcpy(&head, key, 8);
-        /* The head compare only decides whether the tail is worth checking: a
-         * matching first eight bytes is not a match. Keys such as
-         * "bytetree_env_upstream" and "bytetree_idc_upstream" share it exactly,
-         * so returning on the head alone reports the first key for both. */
-        used += (size_t)snprintf(
-            ir + used, capacity - used,
-            "  %%h%zu = icmp eq i64 %%head, %llu\n"
-            "  br i1 %%h%zu, label %%tail%zu, label %%nkey%zu\n"
-            "tail%zu:\n",
-            index, (unsigned long long)head, index, index, index, index);
-        for (size_t byte = 8; byte < length; ++byte) {
-          used += (size_t)snprintf(
-              ir + used, capacity - used,
-              "  %%p%zu_%zu = getelementptr i8, i8* %%key, i64 %zu\n"
-              "  %%v%zu_%zu = load i8, i8* %%p%zu_%zu\n"
-              "  %%c%zu_%zu = icmp eq i8 %%v%zu_%zu, %u\n"
-              "  br i1 %%c%zu_%zu, label %%cont%zu_%zu, label %%nkey%zu\n"
-              "cont%zu_%zu:\n",
-              index, byte, byte, index, byte, index, byte, index, byte, index,
-              byte, (unsigned)(unsigned char)key[byte], index, byte, index,
-              byte, index, index, byte);
-        }
-        used += (size_t)snprintf(ir + used, capacity - used,
-                                 "  ret i32 %zu\nnkey%zu:\n", index, index);
-      } else {
-        for (size_t byte = 0; byte < length; ++byte) {
-          used += (size_t)snprintf(
-              ir + used, capacity - used,
-              "  %%p%zu_%zu = getelementptr i8, i8* %%key, i64 %zu\n"
-              "  %%v%zu_%zu = load i8, i8* %%p%zu_%zu\n"
-              "  %%c%zu_%zu = icmp eq i8 %%v%zu_%zu, %u\n"
-              "  br i1 %%c%zu_%zu, label %%cont%zu_%zu, label %%nkey%zu\n"
-              "cont%zu_%zu:\n",
-              index, byte, byte, index, byte, index, byte, index, byte, index,
-              byte, (unsigned)(unsigned char)key[byte], index, byte, index,
-              byte, index, index, byte);
-        }
-        used += (size_t)snprintf(ir + used, capacity - used,
-                                 "  ret i32 %zu\nnkey%zu:\n", index, index);
-      }
-    }
-    used +=
-        (size_t)snprintf(ir + used, capacity - used,
-                         "  br label %%nlen%zu\nnlen%zu:\n", length, length);
+  jitkit_plan_key keys[MAX_KEYS];
+  size_t index;
+  if (ir == NULL)
+    return NULL;
+  for (index = 0; index < set->count; ++index) {
+    keys[index].bytes = set->bytes[index];
+    keys[index].length = set->lengths[index];
   }
-  used += (size_t)snprintf(ir + used, capacity - used, "  ret i32 -1\n}\n");
-  *out_length = used;
+  *out_length = jitkit_plan_emit_keymatch(keys, set->count, ir, capacity);
+  if (*out_length == 0) {
+    free(ir);
+    return NULL;
+  }
   return ir;
 }
 
@@ -295,11 +233,18 @@ static int run_benchmark(size_t key_count, size_t operations, int verbose,
 
   size_t ir_length = 0;
   char *ir = build_ir(&set, &ir_length);
+  if (ir == NULL) {
+    fprintf(stderr, "cannot emit the key-match plan\n");
+    return 1;
+  }
 
   jitkit_config config = {.triple = NULL,
-                          .cpu = NULL,
+                          .cpu = getenv("JITKIT_CPU"),
                           .features = NULL,
-                          .max_object_bytes = 4u << 20};
+                          .max_object_bytes = 4u << 20,
+                          .opt_level = getenv("JITKIT_OPT_LEVEL") != NULL
+                                           ? atoi(getenv("JITKIT_OPT_LEVEL"))
+                                           : 0};
   jitkit_engine *engine = NULL;
   char err[512] = {0};
   if (jitkit_create(&config, &engine, err, sizeof err) != JITKIT_OK) {
