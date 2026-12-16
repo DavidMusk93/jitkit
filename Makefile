@@ -194,7 +194,7 @@ lint-public:
 	@python3 scripts/check-public-tree.py
 
 MD_LINT ?= md-lint
-DOCS = README.md docs/demo.md feedback/README.md \
+DOCS = README.md AGENTS.md docs/demo.md feedback/README.md \
        feedback/0001-demo-and-toolchains.md feedback/0002-c-only-lane.md \
        feedback/0003-optimization-and-ir-level.md \
        feedback/0004-schema-floor-is-per-host.md \
