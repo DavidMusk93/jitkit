@@ -27,6 +27,9 @@ deleting it would lose the reason.
 
 A note is the durable record of *why*; the commit message records *what*.
 
-| #                                   | Title                                                   | Status |
-| ----------------------------------- | ------------------------------------------------------- | ------ |
-| [0001](0001-demo-and-toolchains.md) | Standalone lane: one build, one LLVM, one configuration | done   |
+| #                                         | Title                                                             | Status |
+| ----------------------------------------- | ----------------------------------------------------------------- | ------ |
+| [0001](0001-demo-and-toolchains.md)       | Standalone lane: one build, one LLVM, one configuration           | done   |
+| [0002](0002-c-only-lane.md)               | Pure C lane: LLVM C API, no C++ TU, kernel-observed ledger        | done   |
+| [0003](0003-optimization-and-ir-level.md) | An IR level optimizes: target description, pipeline, module entry | done   |
+| [0004](0004-schema-floor-is-per-host.md)  | The schema-decode floor is a host claim, not a lane property      | done   |
