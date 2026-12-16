@@ -14,7 +14,7 @@ drift from the code without failing the suite.
             v
 +-----------------------+     lifecycle, complex, rejection
 | make ... test         |---> keymatch floor 2.0x @ 64 keys
-| five gates            |     schema-decode floor 1.15x @ 200 columns
+| five gates            |     schema-decode floor 1.05x @ 200 columns
 +-----------+-----------+
             |
             v
@@ -79,13 +79,25 @@ $ ./build/jitkit_keymatch json 64 1000000 2.0
  "kSpeedup":3.897,"object_bytes":3016,"compile_cpu_ns":14138033,
  "mapping_live_after_destroy":0,"sink":56536782}
 
-$ ./build/jitkit_schema_decode demo 1.15 20000
+$ ./build/jitkit_schema_decode demo 1.05 20000
 demo generic 19363.6 ns/doc
 {"schema_version":1,"operations":20000,"errors":0,"result_digest":"30d22fb1d1b2fd65",
  "metadata":{"arm":"jit","columns":200,"docs":8,"kNsPerDoc":14288.402,
  "object_bytes":35256,"compile_cpu_ns":504976549,"mapping_live_after_destroy":0}}
-demo kSpeedup 1.36x (floor 1.15x)
+demo kSpeedup 1.36x (floor 1.05x)
 ```
+
+That 1.36x is one recorded run, not a constant: repeated runs on this host
+measured 1.17x, 1.36x and 1.17x. The spread is why the default floor is 1.05x and
+why the recorded value is labelled as a run rather than as a property.
+
+The default floor is 1.05x, not 1.15x. The fused decoder's margin is a property of
+the **baseline compiler**, not of the lane: the same gate reports 1.36x with
+gcc 8.3 and 1.09x with gcc 11 on the ubuntu-22.04 CI image, because a newer
+compiler makes the `-O2` C arm faster. An assertion that travels between
+toolchains should assert the premise ("the compiled arm wins"), and the magnitude
+belongs in a per-host receipt. `keymatch`'s 2.0x floor is different: the
+interpreter's cost is plan-determined, so the ratio travels (4.03x on both hosts).
 
 `mapping_live_after_destroy: 0` is the point of the ledger: teardown is proven,
 not assumed. A lane that leaves a mapping behind fails `jitkit_destroy` instead
