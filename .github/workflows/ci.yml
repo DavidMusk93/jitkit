@@ -1,0 +1,32 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  gates:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LLVM 14 development files
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm-14-dev
+
+      - name: Public-tree privacy gate
+        run: python3 scripts/check-public-tree.py
+
+      - name: Lanes and floors (lifecycle, complex, keymatch, schema decode)
+        run: make LLVM_ROOT=/usr/lib/llvm-14 test
+
+      - name: Demo
+        run: make LLVM_ROOT=/usr/lib/llvm-14 demo
+
+      - name: Missing LLVM must fail, not skip
+        run: |
+          if JITKIT_LLVM_ROOT=/nonexistent JITKIT_REQUIRE_LLVM=1 bash ci-gate.sh .tmp/probe; then
+            echo "ci-gate.sh treated a missing installation as a pass"; exit 1
+          fi
+          echo "ci-gate.sh refused the missing installation, as required"

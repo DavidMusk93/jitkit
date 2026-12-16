@@ -1,0 +1,4 @@
+#!/bin/sh
+# Block commits that introduce personal/deployment identifiers into the
+# public tree. Install with `make hooks`.
+exec python3 "$(git rev-parse --show-toplevel)/scripts/check-public-tree.py"
