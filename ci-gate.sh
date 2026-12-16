@@ -54,21 +54,32 @@ probe() { # candidate root -> 0 when it looks like an LLVM installation
 }
 
 llvm_root=""
-candidates="$root_override /opt/llvm20 /opt/llvm18 /opt/llvm17 /opt/llvm16 /opt/llvm15 /opt/llvm14 /opt/llvm"
-for version in 20 19 18 17 16 15 14 13; do
-    candidates="$candidates /usr/lib/llvm-$version"
-done
-candidates="$candidates /usr"
-for candidate in $candidates; do
-    if probe "$candidate"; then
-        llvm_root=$candidate
-        break
+if [ -n "$root_override" ]; then
+    # An explicit root is an instruction, not a hint. Falling back to some other
+    # installation would report a gate result for a toolchain nobody asked for.
+    if ! probe "$root_override"; then
+        echo "jitkit: JITKIT_LLVM_ROOT=$root_override is not an LLVM installation (headers + libLLVM)"
+        emit_receipt "failed" "explicit JITKIT_LLVM_ROOT is not an LLVM installation" "$root_override"
+        exit 1
     fi
-done
+    llvm_root=$root_override
+else
+    candidates="/opt/llvm20 /opt/llvm18 /opt/llvm17 /opt/llvm16 /opt/llvm15 /opt/llvm14 /opt/llvm"
+    for version in 20 19 18 17 16 15 14 13; do
+        candidates="$candidates /usr/lib/llvm-$version"
+    done
+    candidates="$candidates /usr"
+    for candidate in $candidates; do
+        if probe "$candidate"; then
+            llvm_root=$candidate
+            break
+        fi
+    done
+fi
 
 if [ -z "$llvm_root" ]; then
     echo "jitkit: no LLVM installation with C++ headers and libLLVM found"
-    echo "jitkit: probed: ${root_override:-<unset>} /opt/llvm{14..20} /usr/lib/llvm-{13..20} /usr"
+    echo "jitkit: probed: /opt/llvm{14..20} /usr/lib/llvm-{13..20} /usr"
     emit_receipt "skipped" "no llvm installation found" ""
     if [ "$require_llvm" = "1" ]; then
         echo "jitkit: JITKIT_REQUIRE_LLVM=1, so this is a failure, not a skip"
@@ -92,7 +103,7 @@ fi
 echo "jitkit: using LLVM at $llvm_root"
 # One build graph: the Makefile in the project root. The receipt directory is the
 # only per-run state, so a gate run never writes into the checkout.
-"$make_bin" -C "$source_dir" LLVM_ROOT="$llvm_root" \
+"$make_bin" -C "$source_dir" LLVM_ROOT="$llvm_root" -B \
     build/jitkit_gates build/jitkit_complex_gates || exit 1
 
 lib_dir="$llvm_root/lib"
