@@ -1,0 +1,13 @@
+./.tmp/filc-sdk/build/bin/filcc -O2 -g -std=c11 -D_POSIX_C_SOURCE=200809L -Iinclude \
+  -c tests/test_filc_core.c -o build/filc/test_filc_core.o
+./.tmp/filc-sdk/build/bin/filcc -O2 -g -std=c11 -D_POSIX_C_SOURCE=200809L -Iinclude \
+  -c src/jitkit_ledger.c -o build/filc/jitkit_ledger.o
+./.tmp/filc-sdk/build/bin/filcc -O2 -g -std=c11 -D_POSIX_C_SOURCE=200809L -Iinclude \
+  -c src/jitkit_plan.c -o build/filc/jitkit_plan.o
+./.tmp/filc-sdk/build/bin/filcc build/filc/test_filc_core.o build/filc/jitkit_ledger.o \
+  build/filc/jitkit_plan.o -o build/filc/test_filc_core
+./build/filc/test_filc_core
+jitkit Fil-C core gates
+{"status":"passed","cases":3}
+--- Fil-C boundary probe (expected to report the LLVM boundary)
+filcc cannot link libLLVM: 7 unresolved pizlonated symbol(s)

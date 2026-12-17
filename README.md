@@ -75,6 +75,13 @@ fake gate.
 
 ## Use
 
+For explicit host specialization, detect a `jitkit_target_info` with
+`jitkit_target_host`, pass its triple/CPU/features through `jitkit_config`, and
+record `jitkit_target_read` after creating the lane. The default CPU remains
+`generic`. Target snapshots own their strings and survive teardown. Modern host
+feature lists are accepted up to the checked 4,096-byte storage bound; native
+target support alone makes no performance claim.
+
 ```c
 #include "jitkit.h"
 

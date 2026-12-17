@@ -1,0 +1,47 @@
+cc -O2 -g -std=c11 -DNDEBUG -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror -Iinclude -isystem /usr/lib/llvm-14/include -c tests/test_jitkit.c -o build/test_jitkit.test.o
+cc build/test_jitkit.test.o build/libjitkit.a /usr/lib/llvm-14/lib/libLLVM-14.so -L/usr/lib/llvm-14/lib -Wl,-rpath,/usr/lib/llvm-14/lib -o build/jitkit_gates
+cc -O2 -g -std=c11 -DNDEBUG -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror -Iinclude -isystem /usr/lib/llvm-14/include -c tests/test_jitkit_complex.c -o build/test_jitkit_complex.test.o
+cc build/test_jitkit_complex.test.o build/libjitkit.a /usr/lib/llvm-14/lib/libLLVM-14.so -L/usr/lib/llvm-14/lib -Wl,-rpath,/usr/lib/llvm-14/lib -o build/jitkit_complex_gates
+cc -O2 -g -std=c11 -DNDEBUG -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror -Iinclude -isystem /usr/lib/llvm-14/include -c tests/test_opt.c -o build/test_opt.test.o
+cc build/test_opt.test.o build/libjitkit.a /usr/lib/llvm-14/lib/libLLVM-14.so -L/usr/lib/llvm-14/lib -Wl,-rpath,/usr/lib/llvm-14/lib -o build/jitkit_opt_gates
+cc -O2 -g -std=c11 -DNDEBUG -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror -Iinclude -isystem /usr/lib/llvm-14/include -c tests/test_ir.c -o build/test_ir.test.o
+cc build/test_ir.test.o build/libjitkit.a /usr/lib/llvm-14/lib/libLLVM-14.so -L/usr/lib/llvm-14/lib -Wl,-rpath,/usr/lib/llvm-14/lib -o build/jitkit_ir_gates
+cc -O2 -g -std=c11 -DNDEBUG -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror -Iinclude -isystem /usr/lib/llvm-14/include -c examples/keymatch.c -o build/keymatch.example.o
+cc build/keymatch.example.o build/libjitkit.a /usr/lib/llvm-14/lib/libLLVM-14.so -L/usr/lib/llvm-14/lib -Wl,-rpath,/usr/lib/llvm-14/lib -o build/jitkit_keymatch
+cc -O2 -g -std=c11 -DNDEBUG -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror -O2 -Iinclude -c examples/schema_decode.c -o build/schema_decode.example.o
+cc build/schema_decode.example.o build/libjitkit.a /usr/lib/llvm-14/lib/libLLVM-14.so -L/usr/lib/llvm-14/lib -Wl,-rpath,/usr/lib/llvm-14/lib -o build/jitkit_schema_decode
+./build/jitkit_gates
+jitkit llvm 14.0.6
+{"status":"passed","cases":5}
+./build/jitkit_complex_gates
+jitkit complex gates (llvm 14.0.6)
+case many_plans
+case many_plans done
+case isolation
+case isolation done
+case reject_then_continue
+case reject_then_continue done
+case compile_ledger_scales
+case compile_ledger_scales done
+{"status":"passed","cases":4}
+./build/jitkit_opt_gates
+jitkit optimization gates (llvm 14.0.6)
+{"status":"passed","levels":4,"object_bytes_o0":896,"object_bytes_o3":608}
+./build/jitkit_target_gates
+{"status":"passed","cpu":"icelake-server","feature_bytes":723,"targets":2}
+./build/jitkit_ir_gates
+jitkit IR-level gates (llvm 14.0.6)
+{"status":"passed","cases":2}
+./build/jitkit_keymatch contract 64 200000 jit
+{"schema_version":1,"operations":200000,"errors":0,"result_digest":"01a6024d11c8531e01a6024d11c8531e01a6024d11c8531e01a6024d11c8531e","latency_ms":null,"allocations":null,"wire_bytes":null,"debug_task_ms":0.000022124,"metadata":{"keys":64,"arm":"jit","kNsPerOp":22.123615,"gate_ns_per_op":22.123615,"object_bytes":3016,"compile_cpu_ns":11751104,"mapping_live_after_destroy":0}}
+./build/jitkit_keymatch json 64 1000000 2.0
+{"keys":64,"operations":1000000,"table_ns_per_op":84.714,"jit_ns_per_op":21.910,"kSpeedup":3.866,"object_bytes":3016,"compile_cpu_ns":11644624,"mapping_live_after_destroy":0,"sink":56536782}
+# `demo 0.0` asserts what is portable: both arms agree on the row digest and
+# the run reports a number. The calibrated magnitude is a property of the
+# baseline compiler and the host -- 1.36x with gcc 8.3 on a Xeon 8457C, 1.09x
+# with gcc 11 on CI, 0.85x with gcc 12.2 on a Xeon E5-2697 v2 -- so it lives
+# in `make test-floor` and in docs/receipts, not in the portable suite.
+./build/jitkit_schema_decode demo 0.0 20000
+demo generic 13454.6 ns/doc
+{"schema_version":1,"operations":20000,"errors":0,"result_digest":"30d22fb1d1b2fd65","debug_task_ms":0.011766247,"metadata":{"arm":"jit","columns":200,"docs":8,"kNsPerDoc":11766.247,"object_bytes":35256,"compile_cpu_ns":429414495,"mapping_live_after_destroy":0}}
+demo kSpeedup 1.14x (floor 0.00x)

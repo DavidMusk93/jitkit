@@ -45,6 +45,18 @@ typedef struct {
   int opt_level;
 } jitkit_config;
 
+#define JITKIT_TARGET_TRIPLE_BYTES 128u
+#define JITKIT_TARGET_CPU_BYTES 128u
+#define JITKIT_TARGET_FEATURE_BYTES 4096u
+
+/* Owned, bounded target description. Copies remain valid after lane teardown;
+ * callers can use host fields in config and record the effective lane target. */
+typedef struct {
+  char triple[JITKIT_TARGET_TRIPLE_BYTES];
+  char cpu[JITKIT_TARGET_CPU_BYTES];
+  char features[JITKIT_TARGET_FEATURE_BYTES];
+} jitkit_target_info;
+
 typedef struct {
   uint64_t compile_cpu_ns;  /* CPU time spent verifying, optimizing, emitting */
   uint64_t objects;         /* objects added to the lane */
@@ -59,6 +71,14 @@ typedef struct {
 } jitkit_ledger;
 
 typedef struct jitkit_engine jitkit_engine;
+
+/* Detect this host's LLVM target, CPU and enabled/disabled features. Native
+ * compilation is explicit: NULL config CPU/features still mean generic/empty.
+ * On failure, a non-NULL out is zeroed; descriptions are never truncated. */
+jitkit_status jitkit_target_host(jitkit_target_info *out, char *err, size_t errlen);
+
+/* Copy the effective description used by both lane target machines. */
+jitkit_status jitkit_target_read(const jitkit_engine *engine, jitkit_target_info *out);
 
 /* Create a lane. `err` receives a NUL-terminated message on failure. */
 jitkit_status jitkit_create(const jitkit_config *config, jitkit_engine **out,

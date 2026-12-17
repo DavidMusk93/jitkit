@@ -95,6 +95,9 @@ build/jitkit_complex_gates: build/test_jitkit_complex.test.o build/libjitkit.a
 build/jitkit_opt_gates: build/test_opt.test.o build/libjitkit.a
 	$(CC) $< build/libjitkit.a $(LLVM_LIB) $(LLVM_LDFLAGS) -o $@
 
+build/jitkit_target_gates: build/test_target.test.o build/libjitkit.a
+	$(CC) $< build/libjitkit.a $(LLVM_LIB) $(LLVM_LDFLAGS) -o $@
+
 build/jitkit_ir_gates: build/test_ir.test.o build/libjitkit.a
 	$(CC) $< build/libjitkit.a $(LLVM_LIB) $(LLVM_LDFLAGS) -o $@
 
@@ -104,13 +107,14 @@ build/jitkit_keymatch: build/keymatch.example.o build/libjitkit.a
 build/jitkit_schema_decode: build/schema_decode.example.o build/libjitkit.a
 	$(CC) $< build/libjitkit.a $(LLVM_LIB) $(LLVM_LDFLAGS) -o $@
 
-GATES := build/jitkit_gates build/jitkit_complex_gates build/jitkit_opt_gates \
+GATES := build/jitkit_gates build/jitkit_complex_gates build/jitkit_opt_gates build/jitkit_target_gates \
          build/jitkit_ir_gates build/jitkit_keymatch build/jitkit_schema_decode
 
 test: check-llvm $(GATES)
 	./build/jitkit_gates
 	./build/jitkit_complex_gates
 	./build/jitkit_opt_gates
+	./build/jitkit_target_gates
 	./build/jitkit_ir_gates
 	./build/jitkit_keymatch contract 64 200000 jit
 	./build/jitkit_keymatch json 64 1000000 2.0
@@ -182,6 +186,10 @@ test-asan: check-llvm
 	  $(LLVM_LIB) $(LLVM_LDFLAGS) -o build/asan/jitkit_ir_gates
 	ASAN_OPTIONS=detect_leaks=0 ./build/asan/jitkit_gates
 	ASAN_OPTIONS=detect_leaks=0 ./build/asan/jitkit_ir_gates
+	$(CC) -O1 -g -std=c11 -fsanitize=address,undefined -D_POSIX_C_SOURCE=200809L \
+	  $(INC) tests/test_target.c build/asan/jitkit.o build/asan/jitkit_ledger.o \
+	  build/asan/jitkit_plan.o $(LLVM_LIB) $(LLVM_LDFLAGS) -o build/asan/jitkit_target_gates
+	ASAN_OPTIONS=detect_leaks=0 ./build/asan/jitkit_target_gates
 
 # The demo: one interpreter, one compiled matcher, the same key stream. Prints
 # the scaling table docs/demo.md walks through.
@@ -198,6 +206,7 @@ DOCS = README.md AGENTS.md docs/demo.md feedback/README.md \
        feedback/0001-demo-and-toolchains.md feedback/0002-c-only-lane.md \
        feedback/0003-optimization-and-ir-level.md \
        feedback/0004-schema-floor-is-per-host.md \
+       feedback/0005-host-target-and-data-pipelines.md \
        docs/receipts/host-xeon-e5-2697-v2-2026-12-16.md
 
 lint-docs:

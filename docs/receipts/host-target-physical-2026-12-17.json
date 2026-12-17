@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "host": {
+    "hostname": "benchmark-host",
+    "cpu_model": "Intel(R) Xeon(R) Platinum 8336C CPU @ 2.30GHz",
+    "logical_cpus": 128
+  },
+  "engine_config": {
+    "jitkit_base": "9546554",
+    "llvm": "14.0.6",
+    "compiler": "gcc 12.2.0",
+    "cflags": "-O2 -g -std=c11 -DNDEBUG -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror",
+    "opt_level": 3,
+    "source_sha256": {
+      "include/jitkit.h": "ba6da090b93fb2e6e8c98c5e584e5523e62498963874a0fb46114b39db7dcc73",
+      "src/jitkit.c": "bc49a647e97c5400e3f423f4b02e53c3f25c47da58c76991366312b3233ec76c",
+      "tests/test_target.c": "322d601f4cd3d75f8c972e7bb4699d16f4f091fb4740b83180e5abca1c685cdc"
+    },
+    "lane_sha256": "ef67ce9b7a57705ce2c3794029c7af377fa1fd412214148f61b5b68c2ec61162",
+    "native_target": {
+      "triple": "x86_64-pc-linux-gnu",
+      "cpu": "icelake-server",
+      "features": "-avx512pf,-tsxldtrk,+cx16,+sahf,-tbm,+avx512ifma,+sha,+crc32,-fma4,+vpclmulqdq,+prfchw,+bmi2,-cldemote,+fsgsbase,-ptwrite,-amx-tile,-uintr,+gfni,+popcnt,-widekl,+aes,+avx512bitalg,-movdiri,+xsaves,-avx512er,-avxvnni,-avx512fp16,+avx512vnni,-amx-bf16,+avx512vpopcntdq,+pconfig,+clwb,+avx512f,+xsavec,-clzero,+pku,+mmx,-lwp,+rdpid,-xop,+rdseed,-waitpkg,-kl,-movdir64b,-sse4a,+avx512bw,+clflushopt,+xsave,+avx512vbmi2,+64bit,+avx512vl,-serialize,-hreset,+invpcid,+avx512cd,+avx,+vaes,-avx512bf16,+cx8,+fma,-rtm,+bmi,-enqcmd,+rdrnd,-mwaitx,+sse4.1,+sse4.2,+avx2,+fxsr,+wbnoinvd,+sse,+lzcnt,+pclmul,-prefetchwt1,+f16c,+ssse3,-sgx,-shstk,+cmov,+avx512vbmi,-amx-int8,+movbe,-avx512vp2intersect,+xsaveopt,+avx512dq,+sse2,+adx,+sse3"
+    }
+  },
+  "before": {
+    "cpu": "icelake-server",
+    "feature_bytes": 723,
+    "create_status": 1,
+    "error": "target feature string is too long"
+  },
+  "after": {
+    "status": "passed",
+    "cpu": "icelake-server",
+    "feature_bytes": 723,
+    "targets": 2
+  },
+  "verification": {
+    "native_test_exit": 0,
+    "asan_ubsan_exit": 0,
+    "filc_core_exit": 0,
+    "filc_llvm_boundary_unresolved_symbols": 7,
+    "native_generic_semantics": "passed",
+    "mapping_live_after_each_destroy": 0,
+    "caller_storage_and_snapshot_lifetime": "passed",
+    "oversized_cpu_and_features": "rejected"
+  },
+  "scope": "Capability and correctness evidence only. Native target admission and identity are not speedup or energy claims.",
+  "environment_recovery": "The copied compiler required its Fil-C ELF loader. A task-owned loader/runtime allowed the full core and native-LLVM boundary gate to run."
+}

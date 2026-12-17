@@ -1,0 +1,27 @@
+cc -O1 -g -std=c11 -fsanitize=address,undefined -fno-omit-frame-pointer \
+  -D_POSIX_C_SOURCE=200809L -Iinclude -isystem /usr/lib/llvm-14/include -c src/jitkit.c -o build/asan/jitkit.o
+cc -O1 -g -std=c11 -fsanitize=address,undefined -fno-omit-frame-pointer \
+  -D_POSIX_C_SOURCE=200809L -Iinclude -c src/jitkit_ledger.c -o build/asan/jitkit_ledger.o
+cc -O1 -g -std=c11 -fsanitize=address,undefined -fno-omit-frame-pointer \
+  -D_POSIX_C_SOURCE=200809L -Iinclude -c src/jitkit_plan.c -o build/asan/jitkit_plan.o
+cc -O1 -g -std=c11 -fsanitize=address,undefined -D_POSIX_C_SOURCE=200809L \
+  -Iinclude -c tests/test_jitkit.c -o build/asan/test_jitkit.o
+cc -O1 -g -std=c11 -fsanitize=address,undefined -D_POSIX_C_SOURCE=200809L \
+  -Iinclude -isystem /usr/lib/llvm-14/include -c tests/test_ir.c -o build/asan/test_ir.o
+cc -fsanitize=address,undefined build/asan/test_jitkit.o build/asan/jitkit.o \
+  build/asan/jitkit_ledger.o build/asan/jitkit_plan.o \
+  /usr/lib/llvm-14/lib/libLLVM-14.so -L/usr/lib/llvm-14/lib -Wl,-rpath,/usr/lib/llvm-14/lib -o build/asan/jitkit_gates
+cc -fsanitize=address,undefined build/asan/test_ir.o build/asan/jitkit.o \
+  build/asan/jitkit_ledger.o build/asan/jitkit_plan.o \
+  /usr/lib/llvm-14/lib/libLLVM-14.so -L/usr/lib/llvm-14/lib -Wl,-rpath,/usr/lib/llvm-14/lib -o build/asan/jitkit_ir_gates
+ASAN_OPTIONS=detect_leaks=0 ./build/asan/jitkit_gates
+jitkit llvm 14.0.6
+{"status":"passed","cases":5}
+ASAN_OPTIONS=detect_leaks=0 ./build/asan/jitkit_ir_gates
+jitkit IR-level gates (llvm 14.0.6)
+{"status":"passed","cases":2}
+cc -O1 -g -std=c11 -fsanitize=address,undefined -D_POSIX_C_SOURCE=200809L \
+  -Iinclude -isystem /usr/lib/llvm-14/include tests/test_target.c build/asan/jitkit.o build/asan/jitkit_ledger.o \
+  build/asan/jitkit_plan.o /usr/lib/llvm-14/lib/libLLVM-14.so -L/usr/lib/llvm-14/lib -Wl,-rpath,/usr/lib/llvm-14/lib -o build/asan/jitkit_target_gates
+ASAN_OPTIONS=detect_leaks=0 ./build/asan/jitkit_target_gates
+{"status":"passed","cpu":"icelake-server","feature_bytes":723,"targets":2}

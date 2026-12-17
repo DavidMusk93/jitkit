@@ -35,13 +35,14 @@
 #include <time.h>
 
 #define JITKIT_PAGE_BYTES 4096u
-#define JITKIT_TRIPLE_MAX 128u
-#define JITKIT_FEATURES_MAX 256u
+#define JITKIT_TRIPLE_MAX JITKIT_TARGET_TRIPLE_BYTES
+#define JITKIT_FEATURES_MAX JITKIT_TARGET_FEATURE_BYTES
 
 struct jitkit_engine {
   LLVMOrcLLJITRef jit;
   LLVMTargetMachineRef machine;
   char triple[JITKIT_TRIPLE_MAX];
+  char cpu[JITKIT_TARGET_CPU_BYTES];
   char features[JITKIT_FEATURES_MAX];
   /* Published host symbols. The lane resolves nothing else. */
   char **symbols;
@@ -341,6 +342,50 @@ static jitkit_status compile_module(jitkit_engine *engine,
 
 const char *jitkit_llvm_version(void) { return LLVM_VERSION_STRING; }
 
+jitkit_status jitkit_target_host(jitkit_target_info *out, char *err, size_t errlen) {
+  if (out == NULL) {
+    set_error(err, errlen, "target out pointer is null");
+    return JITKIT_INVALID_ARGUMENT;
+  }
+  memset(out, 0, sizeof *out);
+  if (LLVMInitializeNativeTarget() != 0) {
+    set_error(err, errlen, "cannot initialize the native target");
+    return JITKIT_LLVM_ERROR;
+  }
+  char *triple = LLVMGetDefaultTargetTriple();
+  char *cpu = LLVMGetHostCPUName();
+  char *features = LLVMGetHostCPUFeatures();
+  jitkit_status status = JITKIT_LLVM_ERROR;
+  if (triple == NULL || cpu == NULL || features == NULL) {
+    set_error(err, errlen, "cannot detect the host target description");
+  } else if (strlen(triple) >= sizeof out->triple ||
+             strlen(cpu) >= sizeof out->cpu ||
+             strlen(features) >= sizeof out->features) {
+    set_error(err, errlen, "host target description exceeds its bounded storage");
+  } else {
+    memcpy(out->triple, triple, strlen(triple) + 1);
+    memcpy(out->cpu, cpu, strlen(cpu) + 1);
+    memcpy(out->features, features, strlen(features) + 1);
+    status = JITKIT_OK;
+  }
+  LLVMDisposeMessage(triple);
+  LLVMDisposeMessage(cpu);
+  LLVMDisposeMessage(features);
+  return status;
+}
+
+jitkit_status jitkit_target_read(const jitkit_engine *engine, jitkit_target_info *out) {
+  if (out == NULL)
+    return JITKIT_INVALID_ARGUMENT;
+  memset(out, 0, sizeof *out);
+  if (engine == NULL)
+    return JITKIT_INVALID_ARGUMENT;
+  memcpy(out->triple, engine->triple, sizeof out->triple);
+  memcpy(out->cpu, engine->cpu, sizeof out->cpu);
+  memcpy(out->features, engine->features, sizeof out->features);
+  return JITKIT_OK;
+}
+
 jitkit_status jitkit_create(const jitkit_config *config, jitkit_engine **out,
                             char *err, size_t errlen) {
   jitkit_engine *engine = NULL;
@@ -388,6 +433,11 @@ jitkit_status jitkit_create(const jitkit_config *config, jitkit_engine **out,
   }
   if (strlen(features) + 1 > JITKIT_FEATURES_MAX) {
     set_error(err, errlen, "target feature string is too long");
+    LLVMDisposeMessage(detected);
+    return JITKIT_INVALID_ARGUMENT;
+  }
+  if (strlen(cpu) >= JITKIT_TARGET_CPU_BYTES) {
+    set_error(err, errlen, "target CPU name is too long");
     LLVMDisposeMessage(detected);
     return JITKIT_INVALID_ARGUMENT;
   }
@@ -445,6 +495,7 @@ jitkit_status jitkit_create(const jitkit_config *config, jitkit_engine **out,
     return JITKIT_LLVM_ERROR;
   }
   snprintf(engine->triple, sizeof engine->triple, "%s", triple);
+  snprintf(engine->cpu, sizeof engine->cpu, "%s", cpu);
   snprintf(engine->features, sizeof engine->features, "%s", features);
   engine->machine = machine;
   engine->max_object_bytes =
