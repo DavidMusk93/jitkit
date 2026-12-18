@@ -15,12 +15,12 @@
 #include "jitkit_core.h"
 #include "jitkit_ir.h"
 
+#include <llvm-c/Analysis.h>
 #include <llvm-c/Core.h>
 #include <llvm-c/Error.h>
 #include <llvm-c/IRReader.h>
 #include <llvm-c/LLJIT.h>
 #include <llvm-c/Orc.h>
-#include <llvm-c/Analysis.h>
 #include <llvm-c/Target.h>
 #include <llvm-c/TargetMachine.h>
 #include <llvm-c/Transforms/PassBuilder.h>
@@ -50,6 +50,8 @@ struct jitkit_engine {
   size_t symbol_capacity;
   uint64_t max_object_bytes;
   int opt_level;
+  int has_pipeline;
+  char pipeline[JITKIT_PIPELINE_BYTES];
   /* Kernel-observed executable mapping totals, in bytes. */
   uint64_t mapping_baseline;
   uint64_t mapping_peak;
@@ -63,7 +65,8 @@ static void set_error(char *err, size_t errlen, const char *message) {
 }
 
 /* Consumes the error reference and reports it. */
-static jitkit_status report_error(LLVMErrorRef error, char *err, size_t errlen) {
+static jitkit_status report_error(LLVMErrorRef error, char *err,
+                                  size_t errlen) {
   char *message = LLVMGetErrorMessage(error);
   if (message != NULL) {
     set_error(err, errlen, message);
@@ -94,10 +97,10 @@ static uint64_t fnv1a64(const char *data, size_t length) {
  *
  * The ledger reads the process's own mapping table. JITLink maps generated code
  * as anonymous executable pages, so the sum of those pages is the lane's code
- * footprint as the kernel reports it. That is deliberately not a hook inside the
- * allocator: a wrapper can only prove that the path it wraps ran, while this
- * reads the same table the kernel would use to decide whether the pages are
- * still there.
+ * footprint as the kernel reports it. That is deliberately not a hook inside
+ * the allocator: a wrapper can only prove that the path it wraps ran, while
+ * this reads the same table the kernel would use to decide whether the pages
+ * are still there.
  *
  * Boundary: the counter is process-wide. Two lanes mapping code at the same
  * time are attributed to whichever lane measures the difference, and a lane
@@ -138,11 +141,12 @@ static void mapping_observe(jitkit_engine *engine) {
   uint64_t current = read_executable_mappings();
   if (current > engine->mapping_peak)
     engine->mapping_peak = current;
-  jitkit_ledger_footprint(engine->mapping_baseline, current,
-                          JITKIT_PAGE_BYTES, &engine->counters);
+  jitkit_ledger_footprint(engine->mapping_baseline, current, JITKIT_PAGE_BYTES,
+                          &engine->counters);
 }
 
-/* ------------------------------------------------------------- symbol surface */
+/* ------------------------------------------------------------- symbol surface
+ */
 
 static int is_published(const jitkit_engine *engine, const char *name) {
   size_t index;
@@ -152,10 +156,11 @@ static int is_published(const jitkit_engine *engine, const char *name) {
   return 0;
 }
 
-static int remember_symbol(jitkit_engine *engine, const char *name,
-                           char *err, size_t errlen) {
+static int remember_symbol(jitkit_engine *engine, const char *name, char *err,
+                           size_t errlen) {
   if (engine->symbol_count == engine->symbol_capacity) {
-    size_t capacity = engine->symbol_capacity == 0 ? 8 : engine->symbol_capacity * 2;
+    size_t capacity =
+        engine->symbol_capacity == 0 ? 8 : engine->symbol_capacity * 2;
     char **grown = realloc(engine->symbols, capacity * sizeof *grown);
     if (grown == NULL) {
       set_error(err, errlen, "out of memory while recording a host symbol");
@@ -246,11 +251,13 @@ static jitkit_status verify_module(jitkit_engine *engine, LLVMModuleRef module,
 static jitkit_status optimize_module(jitkit_engine *engine,
                                      LLVMModuleRef module, char *err,
                                      size_t errlen) {
-  if (engine->opt_level <= 0)
-    return JITKIT_OK;
   const char *pipeline = "default<O2>";
   LLVMPassBuilderOptionsRef options;
-  if (engine->opt_level == 1)
+  if (engine->has_pipeline)
+    pipeline = engine->pipeline;
+  else if (engine->opt_level <= 0)
+    return JITKIT_OK;
+  else if (engine->opt_level == 1)
     pipeline = "default<O1>";
   else if (engine->opt_level >= 3)
     pipeline = "default<O3>";
@@ -267,9 +274,8 @@ static jitkit_status optimize_module(jitkit_engine *engine,
   return JITKIT_OK;
 }
 
-static jitkit_status compile_module(jitkit_engine *engine,
-                                    LLVMModuleRef module, char *err,
-                                    size_t errlen) {
+static jitkit_status compile_module(jitkit_engine *engine, LLVMModuleRef module,
+                                    char *err, size_t errlen) {
   const uint64_t started = process_cpu_ns();
   jitkit_status status;
   LLVMMemoryBufferRef object = NULL;
@@ -299,9 +305,8 @@ static jitkit_status compile_module(jitkit_engine *engine,
 
   {
     char *message = NULL;
-    if (LLVMTargetMachineEmitToMemoryBuffer(engine->machine, module,
-                                            LLVMObjectFile, &message,
-                                            &object) != 0) {
+    if (LLVMTargetMachineEmitToMemoryBuffer(
+            engine->machine, module, LLVMObjectFile, &message, &object) != 0) {
       set_error(err, errlen,
                 message != NULL ? message : "target cannot emit an object");
       if (message != NULL)
@@ -323,9 +328,8 @@ static jitkit_status compile_module(jitkit_engine *engine,
     }
     /* Ownership of the buffer moves into the lane on this call, including on
      * failure, so it is not disposed here. */
-    error = LLVMOrcLLJITAddObjectFile(engine->jit,
-                                     LLVMOrcLLJITGetMainJITDylib(engine->jit),
-                                     object);
+    error = LLVMOrcLLJITAddObjectFile(
+        engine->jit, LLVMOrcLLJITGetMainJITDylib(engine->jit), object);
     if (error != LLVMErrorSuccess)
       return report_error(error, err, errlen);
     engine->counters.objects += 1;
@@ -342,7 +346,8 @@ static jitkit_status compile_module(jitkit_engine *engine,
 
 const char *jitkit_llvm_version(void) { return LLVM_VERSION_STRING; }
 
-jitkit_status jitkit_target_host(jitkit_target_info *out, char *err, size_t errlen) {
+jitkit_status jitkit_target_host(jitkit_target_info *out, char *err,
+                                 size_t errlen) {
   if (out == NULL) {
     set_error(err, errlen, "target out pointer is null");
     return JITKIT_INVALID_ARGUMENT;
@@ -361,7 +366,8 @@ jitkit_status jitkit_target_host(jitkit_target_info *out, char *err, size_t errl
   } else if (strlen(triple) >= sizeof out->triple ||
              strlen(cpu) >= sizeof out->cpu ||
              strlen(features) >= sizeof out->features) {
-    set_error(err, errlen, "host target description exceeds its bounded storage");
+    set_error(err, errlen,
+              "host target description exceeds its bounded storage");
   } else {
     memcpy(out->triple, triple, strlen(triple) + 1);
     memcpy(out->cpu, cpu, strlen(cpu) + 1);
@@ -374,7 +380,45 @@ jitkit_status jitkit_target_host(jitkit_target_info *out, char *err, size_t errl
   return status;
 }
 
-jitkit_status jitkit_target_read(const jitkit_engine *engine, jitkit_target_info *out) {
+int jitkit_target_has_feature(const jitkit_target_info *target,
+                              const char *feature) {
+  const char *want;
+  size_t want_length;
+  const char *cursor;
+  if (target == NULL || feature == NULL || feature[0] == '\0' ||
+      feature[0] == '-')
+    return 0;
+  want = feature[0] == '+' ? feature + 1 : feature;
+  want_length = strlen(want);
+  if (want_length == 0)
+    return 0;
+  cursor = target->features;
+  while (*cursor != '\0') {
+    const char *start;
+    const char *end;
+    int enabled = 1;
+    while (*cursor == ',' || *cursor == ' ' || *cursor == '\t')
+      ++cursor;
+    start = cursor;
+    while (*cursor != '\0' && *cursor != ',')
+      ++cursor;
+    end = cursor;
+    while (end > start && (end[-1] == ' ' || end[-1] == '\t'))
+      --end;
+    if (start < end && (*start == '+' || *start == '-')) {
+      if (*start == '-')
+        enabled = 0;
+      ++start;
+    }
+    if (enabled && (size_t)(end - start) == want_length &&
+        strncmp(start, want, want_length) == 0)
+      return 1;
+  }
+  return 0;
+}
+
+jitkit_status jitkit_target_read(const jitkit_engine *engine,
+                                 jitkit_target_info *out) {
   if (out == NULL)
     return JITKIT_INVALID_ARGUMENT;
   memset(out, 0, sizeof *out);
@@ -441,10 +485,16 @@ jitkit_status jitkit_create(const jitkit_config *config, jitkit_engine **out,
     LLVMDisposeMessage(detected);
     return JITKIT_INVALID_ARGUMENT;
   }
+  if (config != NULL && config->pipeline != NULL &&
+      (config->pipeline[0] == '\0' ||
+       strlen(config->pipeline) >= JITKIT_PIPELINE_BYTES)) {
+    set_error(err, errlen, "pass pipeline is empty or too long");
+    LLVMDisposeMessage(detected);
+    return JITKIT_INVALID_ARGUMENT;
+  }
 
   if (LLVMGetTargetFromTriple(triple, &target, &message) != 0) {
-    set_error(err, errlen,
-              message != NULL ? message : "unknown target triple");
+    set_error(err, errlen, message != NULL ? message : "unknown target triple");
     if (message != NULL)
       LLVMDisposeMessage(message);
     LLVMDisposeMessage(detected);
@@ -505,6 +555,10 @@ jitkit_status jitkit_create(const jitkit_config *config, jitkit_engine **out,
     engine->opt_level = 0;
   if (engine->opt_level > 3)
     engine->opt_level = 3;
+  if (config != NULL && config->pipeline != NULL) {
+    snprintf(engine->pipeline, sizeof engine->pipeline, "%s", config->pipeline);
+    engine->has_pipeline = 1;
+  }
 
   /* LLVMOrcCreateLLJIT takes ownership of jit_builder, including on error. */
   error = LLVMOrcCreateLLJIT(&engine->jit, jit_builder);
@@ -566,6 +620,13 @@ jitkit_status jitkit_add_ir(jitkit_engine *engine, const char *ir,
 jitkit_status jitkit_add_module(jitkit_engine *engine, LLVMModuleRef module,
                                 char *err, size_t errlen) {
   return compile_module(engine, module, err, errlen);
+}
+
+LLVMValueRef jitkit_ir_masked_add(LLVMBuilderRef builder, LLVMValueRef mask,
+                                  LLVMValueRef acc, LLVMValueRef atom) {
+  LLVMValueRef added = LLVMBuildAdd(builder, acc, atom, "jitkit.masked.add");
+  LLVMValueRef passthru = LLVMBuildFreeze(builder, acc, "jitkit.masked.acc");
+  return LLVMBuildSelect(builder, mask, added, passthru, "jitkit.masked.next");
 }
 
 jitkit_status jitkit_add_host_symbol(jitkit_engine *engine, const char *name,
