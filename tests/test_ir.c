@@ -27,6 +27,8 @@
 typedef int64_t (*SumFn)(int64_t);
 typedef void (*VecAddFn)(const void *, const void *, void *, int64_t);
 typedef int64_t (*ScalarAddFn)(int64_t, int64_t);
+typedef void (*MaskedAddFn)(int64_t *, const int64_t *, const int64_t *,
+                            const int64_t *);
 
 static int64_t host_add(int64_t a, int64_t b) { return a + b; }
 
@@ -115,7 +117,8 @@ static void build_vec_add(LLVMModuleRef module, LLVMContextRef context) {
   params[1] = i8ptr;
   params[2] = i8ptr;
   params[3] = i64;
-  function_type = LLVMFunctionType(LLVMVoidTypeInContext(context), params, 4, 0);
+  function_type =
+      LLVMFunctionType(LLVMVoidTypeInContext(context), params, 4, 0);
   function = LLVMAddFunction(module, "kernel_vec_add", function_type);
   a = LLVMGetParam(function, 0);
   b = LLVMGetParam(function, 1);
@@ -184,8 +187,8 @@ static void build_call_host(LLVMModuleRef module, LLVMContextRef context) {
   LLVMAddFunction(module, "host_add", host_type);
 
   params[0] = i64;
-  function = LLVMAddFunction(
-      module, "kernel_call_host", LLVMFunctionType(i64, params, 1, 0));
+  function = LLVMAddFunction(module, "kernel_call_host",
+                             LLVMFunctionType(i64, params, 1, 0));
   entry = LLVMAppendBasicBlockInContext(context, function, "entry");
   builder = LLVMCreateBuilderInContext(context);
   LLVMPositionBuilderAtEnd(builder, entry);
@@ -195,6 +198,54 @@ static void build_call_host(LLVMModuleRef module, LLVMContextRef context) {
                         LLVMGetNamedFunction(module, "host_add"), arguments, 2,
                         "sum");
   LLVMBuildRet(builder, call);
+  LLVMDisposeBuilder(builder);
+}
+
+/* define void @kernel_masked_add(i64* out, i64* acc, i64* atom, i64* mask) */
+static void build_masked_add(LLVMModuleRef module, LLVMContextRef context) {
+  LLVMTypeRef i64 = LLVMInt64TypeInContext(context);
+  LLVMTypeRef vector = LLVMVectorType(i64, 4);
+  LLVMTypeRef vector_ptr = LLVMPointerType(vector, 0);
+  LLVMTypeRef params[4];
+  LLVMValueRef function;
+  LLVMValueRef out;
+  LLVMValueRef acc;
+  LLVMValueRef atom;
+  LLVMValueRef mask;
+  LLVMBasicBlockRef entry;
+  LLVMBuilderRef builder = LLVMCreateBuilderInContext(context);
+  LLVMValueRef zero;
+  LLVMValueRef condition;
+  LLVMValueRef result;
+
+  params[0] = LLVMPointerType(i64, 0);
+  params[1] = params[0];
+  params[2] = params[0];
+  params[3] = params[0];
+  function = LLVMAddFunction(
+      module, "kernel_masked_add",
+      LLVMFunctionType(LLVMVoidTypeInContext(context), params, 4, 0));
+  out = LLVMGetParam(function, 0);
+  acc = LLVMGetParam(function, 1);
+  atom = LLVMGetParam(function, 2);
+  mask = LLVMGetParam(function, 3);
+  entry = LLVMAppendBasicBlockInContext(context, function, "entry");
+  LLVMPositionBuilderAtEnd(builder, entry);
+  zero = LLVMConstNull(vector);
+  condition = LLVMBuildICmp(
+      builder, LLVMIntNE,
+      LLVMBuildLoad2(builder, vector,
+                     LLVMBuildBitCast(builder, mask, vector_ptr, ""), "mask"),
+      zero, "active");
+  result = jitkit_ir_masked_add(
+      builder, condition,
+      LLVMBuildLoad2(builder, vector,
+                     LLVMBuildBitCast(builder, acc, vector_ptr, ""), "acc"),
+      LLVMBuildLoad2(builder, vector,
+                     LLVMBuildBitCast(builder, atom, vector_ptr, ""), "atom"));
+  LLVMBuildStore(builder, result,
+                 LLVMBuildBitCast(builder, out, vector_ptr, ""));
+  LLVMBuildRetVoid(builder);
   LLVMDisposeBuilder(builder);
 }
 
@@ -226,6 +277,14 @@ static int case_kernels(void) {
   build_sum(module, context);
   build_vec_add(module, context);
   build_call_host(module, context);
+  build_masked_add(module, context);
+  {
+    char *ir = LLVMPrintModuleToString(module);
+    CHECK(ir != NULL && strstr(ir, "freeze") != NULL &&
+              strstr(ir, "select") != NULL,
+          "masked accumulation keeps the freeze passthru and select");
+    LLVMDisposeMessage(ir);
+  }
   CHECK(jitkit_add_module(engine, module, err, sizeof err) == JITKIT_OK, err);
   LLVMDisposeModule(module);
   LLVMContextDispose(context);
@@ -255,6 +314,20 @@ static int case_kernels(void) {
   for (index = 0; index < 8; ++index)
     CHECK(out[index] == a[index] + b[index],
           "module-built vector kernel adds every lane");
+
+  CHECK(jitkit_lookup(engine, "kernel_masked_add", &address, err, sizeof err) ==
+            JITKIT_OK,
+        err);
+  {
+    int64_t acc_values[4] = {10, 20, 30, 40};
+    int64_t atom_values[4] = {1, 2, 3, 4};
+    int64_t mask_values[4] = {1, 0, 2, 0};
+    int64_t masked_out[4] = {0, 0, 0, 0};
+    ((MaskedAddFn)address)(masked_out, acc_values, atom_values, mask_values);
+    CHECK(masked_out[0] == 11 && masked_out[1] == 20 && masked_out[2] == 33 &&
+              masked_out[3] == 40,
+          "masked add updates only active lanes through the freeze passthru");
+  }
 
   CHECK(jitkit_destroy(engine, &final_counts, err, sizeof err) == JITKIT_OK,
         err);

@@ -111,8 +111,21 @@ if (jitkit_destroy(engine, &final_counts, err, sizeof err) != JITKIT_OK) {
 | LLVM module | `jitkit_add_module` (`jitkit_ir.h`) | the generator builds the module with `llvm-c/Core.h` directly, with vectors, phis and parameter attributes |
 
 Neither path has a lane-specific builder. `tests/test_ir.c` builds a scalar
-reduction and a four-lane vector add with LLVM-C in ordinary C, hands the module
-over, and runs both.
+reduction, a four-lane vector add and a frozen-passthru masked vector add with
+LLVM-C in ordinary C, hands the module over, and runs all three.
+
+Three measured adaptation helpers live in the lane itself:
+
+- `jitkit_ir_masked_add(builder, mask, acc, atom)` emits
+  `select(mask, acc + atom, freeze(acc))`. The `freeze` passthru prevents O3's
+  InstCombine from turning a single merge-masked vector add into a masked
+  materialization plus an unconditional add.
+- `jitkit_config.pipeline` overrides the pass pipeline string (bounded, non-empty).
+  `NULL` keeps the `opt_level` default; non-`NULL` still runs after verification
+  and before the post-pass verify, size bound, object hash and ledger.
+- `jitkit_target_has_feature(&target, "avx512f")` reads the effective target
+  snapshot so a generator can specialize by an explicit, receiptable feature
+  decision rather than hard-coding host probing.
 
 ### Semantics worth knowing before you measure
 
@@ -125,8 +138,10 @@ over, and runs both.
 - **`max_object_bytes` rejects before mapping.** The rejection status is
   `JITKIT_REJECTED` and nothing is counted as generated.
 - **`opt_level` runs the module pipeline.** 0 keeps the IR as written, 1-3 run
-  `default<O1|O2|O3>`. The module always receives the engine's triple and data
-  layout first and is verified again afterwards. The level is part of the measured
+  `default<O1|O2|O3>`. `config.pipeline` optionally replaces that default with an
+  explicit bounded pipeline string; `NULL` preserves the level default. The module
+  always receives the engine's triple and data layout first and is verified again
+  afterwards. The level or explicit pipeline is part of the measured
   configuration: record it next to the object hash.
 - **Only published symbols resolve.** A declaration without a definition that the
   module uses returns `JITKIT_REJECTED` at add time, because a failed lookup would

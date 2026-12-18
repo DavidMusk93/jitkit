@@ -18,7 +18,7 @@ CC       ?= cc
 ZIG      ?= zig
 FILCC    ?= filcc
 
-VERSION      := 0.2.0
+VERSION      := 0.3.0
 # The schema-decode floor is a per-host claim, not a property of the lane: the
 # same example measured 1.36x on a gcc 8.3 / Xeon 8457C host and 0.85x on a
 # gcc 12.2 / Xeon E5-2697 v2 host, because the -O2 C baseline changed under it.
@@ -207,6 +207,7 @@ DOCS = README.md AGENTS.md docs/demo.md feedback/README.md \
        feedback/0003-optimization-and-ir-level.md \
        feedback/0004-schema-floor-is-per-host.md \
        feedback/0005-host-target-and-data-pipelines.md \
+       feedback/0006-pipeline-ir-helpers.md \
        docs/receipts/host-xeon-e5-2697-v2-2026-12-16.md
 
 lint-docs:
