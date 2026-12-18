@@ -34,3 +34,4 @@ A note is the durable record of *why*; the commit message records *what*.
 | [0003](0003-optimization-and-ir-level.md)      | An IR level optimizes: target description, pipeline, module entry | done   |
 | [0004](0004-schema-floor-is-per-host.md)       | The schema-decode floor is a host claim, not a lane property      | done   |
 | [0005](0005-host-target-and-data-pipelines.md) | Complete native targets for specialized data pipelines            | done   |
+| [0006](0006-pipeline-ir-helpers.md)            | Shared masked-add, pipeline override and feature query helpers    | done   |

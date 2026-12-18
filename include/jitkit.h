@@ -43,14 +43,21 @@ typedef struct {
    * is part of the measured configuration, like -DNDEBUG, and belongs in the
    * same receipt as the object hash. */
   int opt_level;
+  /* Optional explicit LLVM pass-pipeline string (for example "default<O3>"
+   * or a custom pass composition). NULL selects default<O1|O2|O3> from
+   * opt_level. Non-NULL overrides the level default but still runs only after
+   * verification and before the post-pass verification/object hash. */
+  const char *pipeline;
 } jitkit_config;
 
 #define JITKIT_TARGET_TRIPLE_BYTES 128u
 #define JITKIT_TARGET_CPU_BYTES 128u
 #define JITKIT_TARGET_FEATURE_BYTES 4096u
+#define JITKIT_PIPELINE_BYTES 256u
 
 /* Owned, bounded target description. Copies remain valid after lane teardown;
- * callers can use host fields in config and record the effective lane target. */
+ * callers can use host fields in config and record the effective lane target.
+ */
 typedef struct {
   char triple[JITKIT_TARGET_TRIPLE_BYTES];
   char cpu[JITKIT_TARGET_CPU_BYTES];
@@ -66,8 +73,8 @@ typedef struct {
    * read from /proc/self/maps. The counter is process-wide: two lanes mapping
    * code at the same time cannot be told apart, which is why the lane is meant
    * to be created, used and destroyed by one owner at a time. */
-  uint64_t mapping_live;    /* 4 KiB pages above the baseline */
-  uint64_t mapping_bytes;   /* bytes above the baseline */
+  uint64_t mapping_live;  /* 4 KiB pages above the baseline */
+  uint64_t mapping_bytes; /* bytes above the baseline */
 } jitkit_ledger;
 
 typedef struct jitkit_engine jitkit_engine;
@@ -75,10 +82,18 @@ typedef struct jitkit_engine jitkit_engine;
 /* Detect this host's LLVM target, CPU and enabled/disabled features. Native
  * compilation is explicit: NULL config CPU/features still mean generic/empty.
  * On failure, a non-NULL out is zeroed; descriptions are never truncated. */
-jitkit_status jitkit_target_host(jitkit_target_info *out, char *err, size_t errlen);
+jitkit_status jitkit_target_host(jitkit_target_info *out, char *err,
+                                 size_t errlen);
 
 /* Copy the effective description used by both lane target machines. */
-jitkit_status jitkit_target_read(const jitkit_engine *engine, jitkit_target_info *out);
+jitkit_status jitkit_target_read(const jitkit_engine *engine,
+                                 jitkit_target_info *out);
+
+/* Return 1 when `feature` is explicitly enabled in the target snapshot's
+ * feature string. Both "+avx512f" and bare tokens count as enabled; a
+ * "-avx512f" token or absent token is not enabled. NULL/empty returns 0. */
+int jitkit_target_has_feature(const jitkit_target_info *target,
+                              const char *feature);
 
 /* Create a lane. `err` receives a NUL-terminated message on failure. */
 jitkit_status jitkit_create(const jitkit_config *config, jitkit_engine **out,
